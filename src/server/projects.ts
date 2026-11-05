@@ -2,8 +2,9 @@ import { and, count, desc, eq, isNull, max, min, sql, sum } from "drizzle-orm";
 
 import { db } from "@/db";
 import { categories, projects, settings, transactions, type ProjectRow } from "@/db/schema";
-import type { Project, ProjectSummary, TransactionType } from "@/lib/types";
+import type { Project, ProjectStatus, ProjectSummary, TransactionType } from "@/lib/types";
 import type { ProjectInput } from "@/server/project-input";
+import { deleteStoredFiles, storedProjectReceiptKeys } from "@/server/receipts";
 
 /** Ambang bawaan bila pengguna belum punya baris settings. */
 export const DEFAULT_LOW_BALANCE_THRESHOLD = 1_000_000;
@@ -186,6 +187,55 @@ export async function createProject(
   const [row] = await db.insert(projects).values({ ...input, userId, status: "aktif" }).returning();
   if (makeActive) await upsertSettings(userId, { activeProjectId: row.id });
   return toProject(row);
+}
+
+/**
+ * Ubah isian & status proyek milik pengguna. Bila diarsipkan saat sedang jadi proyek aktif,
+ * trigger database melepasnya (drizzle/0005). null bila tidak ada / milik orang lain.
+ */
+export async function updateProject(
+  userId: string,
+  projectId: string,
+  input: ProjectInput & { status: ProjectStatus },
+): Promise<Project | null> {
+  const [row] = await db
+    .update(projects)
+    .set(input)
+    .where(and(eq(projects.id, projectId), eq(projects.userId, userId), isNull(projects.deletedAt)))
+    .returning();
+  return row ? toProject(row) : null;
+}
+
+/**
+ * Hapus proyek milik pengguna beserta semua catatannya (soft delete, satu transaksi database —
+ * perangkat lain ikut menghapus saat sinkron). Lampiran ikut ditandai terhapus (trigger 0008),
+ * proyek aktif dilepas, lalu file foto dihapus dari penyimpanan.
+ * False bila tidak ada / milik orang lain / sudah terhapus.
+ */
+export async function deleteProject(userId: string, projectId: string): Promise<boolean> {
+  const keys = await storedProjectReceiptKeys(userId, projectId);
+  const now = new Date().toISOString();
+  const deleted = await db.transaction(async (tx) => {
+    const rows = await tx
+      .update(projects)
+      .set({ deletedAt: now })
+      .where(and(eq(projects.id, projectId), eq(projects.userId, userId), isNull(projects.deletedAt)))
+      .returning({ id: projects.id });
+    if (rows.length === 0) return false;
+    await tx
+      .update(transactions)
+      .set({ deletedAt: now })
+      .where(
+        and(eq(transactions.projectId, projectId), eq(transactions.userId, userId), isNull(transactions.deletedAt)),
+      );
+    await tx
+      .update(settings)
+      .set({ activeProjectId: null })
+      .where(and(eq(settings.userId, userId), eq(settings.activeProjectId, projectId)));
+    return true;
+  });
+  if (deleted) await deleteStoredFiles(keys);
+  return deleted;
 }
 
 export async function setLowBalanceThreshold(userId: string, value: number): Promise<void> {

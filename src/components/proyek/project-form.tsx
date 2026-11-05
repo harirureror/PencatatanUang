@@ -3,12 +3,15 @@
 import { useActionState, useState } from "react";
 
 import { createProject, type ProjectFormState } from "@/app/proyek/baru/actions";
+import { updateProject } from "@/app/proyek/[id]/actions";
 import { ConvertedHint } from "@/components/money/money-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { OnlineOnlyHint } from "@/components/local/online-only";
 import { formatDigits } from "@/lib/format";
+import type { Project, ProjectStatus } from "@/lib/types";
+import { cn } from "@/lib/utils";
 import { useOnline } from "@/lib/local/replica-store";
 import type { ProjectField } from "@/server/project-input";
 
@@ -23,17 +26,36 @@ function FieldError({ id, message }: { id: string; message?: string }) {
   );
 }
 
-/** Form tambah proyek: nama, klien, dana yang disiapkan, dan rentang tanggal. */
-export function ProjectForm({ today }: { today: string }) {
-  const [state, formAction, pending] = useActionState(createProject, initialState);
+const STATUS_OPTIONS: { value: ProjectStatus; label: string; hint: string }[] = [
+  { value: "aktif", label: "Berjalan", hint: "Masih dikerjakan." },
+  { value: "selesai", label: "Selesai", hint: "Pekerjaan selesai; catatan masih bisa dibuka." },
+  { value: "arsip", label: "Diarsipkan", hint: "Disimpan saja; tidak bisa dijadikan proyek aktif." },
+];
+
+/**
+ * Form proyek: nama, klien, dana yang disiapkan, dan rentang tanggal. Tanpa `project` untuk
+ * proyek baru; dengan `project` untuk mengubahnya (plus pilihan status).
+ */
+export function ProjectForm({
+  today,
+  project,
+  active = false,
+}: {
+  today: string;
+  project?: Project;
+  /** Proyek yang diubah sedang jadi proyek aktif. */
+  active?: boolean;
+}) {
+  const [state, formAction, pending] = useActionState(project ? updateProject : createProject, initialState);
   const [values, setValues] = useState({
-    name: "",
-    client: "",
-    budget: "",
-    startDate: today,
-    endDate: "",
+    name: project?.name ?? "",
+    client: project?.client ?? "",
+    budget: project ? String(project.budget) : "",
+    startDate: project?.startDate ?? today,
+    endDate: project?.endDate ?? "",
   });
   const [makeActive, setMakeActive] = useState(true);
+  const [status, setStatus] = useState<ProjectStatus>(project?.status ?? "aktif");
   const online = useOnline();
 
   // Pesan error suatu kolom hilang begitu kolom itu diubah; di-reset tiap kali form dikirim.
@@ -52,12 +74,13 @@ export function ProjectForm({ today }: { today: string }) {
 
   return (
     <form action={formAction} className="flex flex-1 flex-col gap-5">
+      {project && <input type="hidden" name="projectId" value={project.id} />}
       <div className="flex flex-col gap-2">
         <Label htmlFor="name">Nama proyek</Label>
         <Input
           id="name"
           name="name"
-          autoFocus
+          autoFocus={!project}
           autoComplete="off"
           maxLength={80}
           placeholder="Mis. Pemetaan Batas Desa Sukamaju"
@@ -154,26 +177,62 @@ export function ProjectForm({ today }: { today: string }) {
         </div>
       </div>
 
-      <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-input px-3 py-2.5 text-sm hover:bg-muted">
-        <input
-          type="checkbox"
-          name="makeActive"
-          checked={makeActive}
-          onChange={(e) => setMakeActive(e.target.checked)}
-          className="mt-0.5 size-5 shrink-0 accent-[var(--primary)]"
-        />
-        <span>
-          <span className="font-medium">Langsung jadikan proyek aktif</span>
-          <span className="block text-xs text-muted-foreground">
-            Catatan transaksi berikutnya otomatis masuk ke proyek ini.
+      {project ? (
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-2 text-sm font-medium">Status</legend>
+          <div className="grid grid-cols-3 gap-2">
+            {STATUS_OPTIONS.map((o) => (
+              <label
+                key={o.value}
+                className={cn(
+                  "flex h-11 cursor-pointer items-center justify-center rounded-lg border border-input text-sm font-medium hover:bg-muted has-focus-visible:ring-2 has-focus-visible:ring-ring",
+                  status === o.value && "border-primary bg-primary/10 text-primary hover:bg-primary/10",
+                )}
+              >
+                <input
+                  type="radio"
+                  name="status"
+                  value={o.value}
+                  checked={status === o.value}
+                  onChange={() => setStatus(o.value)}
+                  className="sr-only"
+                />
+                {o.label}
+              </label>
+            ))}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {STATUS_OPTIONS.find((o) => o.value === status)?.hint}
+            {active && status === "arsip" && " Proyek ini sedang dipakai mencatat — akan dilepas dari proyek aktif."}
+          </p>
+        </fieldset>
+      ) : (
+        <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-input px-3 py-2.5 text-sm hover:bg-muted">
+          <input
+            type="checkbox"
+            name="makeActive"
+            checked={makeActive}
+            onChange={(e) => setMakeActive(e.target.checked)}
+            className="mt-0.5 size-5 shrink-0 accent-[var(--primary)]"
+          />
+          <span>
+            <span className="font-medium">Langsung jadikan proyek aktif</span>
+            <span className="block text-xs text-muted-foreground">
+              Catatan transaksi berikutnya otomatis masuk ke proyek ini.
+            </span>
           </span>
-        </span>
-      </label>
+        </label>
+      )}
 
       <div className="mt-auto flex flex-col gap-2">
-        <OnlineOnlyHint action="Membuat proyek baru" />
+        {state.error && (
+          <p role="alert" className="text-center text-sm text-destructive">
+            {state.error}
+          </p>
+        )}
+        <OnlineOnlyHint action={project ? "Mengubah proyek" : "Membuat proyek baru"} />
         <Button type="submit" disabled={pending || !online} className="h-12 text-base">
-          {pending ? "Menyimpan…" : "Simpan proyek"}
+          {pending ? "Menyimpan…" : project ? "Simpan perubahan" : "Simpan proyek"}
         </Button>
       </div>
     </form>

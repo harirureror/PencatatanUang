@@ -274,6 +274,23 @@ export async function storedReceiptKeys(userId: string, transactionId: string): 
 }
 
 /** Hapus file di penyimpanan; kegagalan dicatat saja (baris DB sudah terhapus). */
+/** Kunci file tersimpan dari semua catatan (yang belum dihapus) di satu proyek milik pengguna. */
+export async function storedProjectReceiptKeys(userId: string, projectId: string): Promise<string[]> {
+  const rows = await db
+    .select({ fileUrl: receipts.fileUrl })
+    .from(receipts)
+    .innerJoin(transactions, eq(transactions.id, receipts.transactionId))
+    .where(
+      and(
+        eq(transactions.projectId, projectId),
+        eq(transactions.userId, userId),
+        isNull(transactions.deletedAt),
+        isNull(receipts.deletedAt),
+      ),
+    );
+  return rows.map((r) => r.fileUrl).filter(isStoredKey);
+}
+
 export async function deleteStoredFiles(keys: string[]): Promise<void> {
   await Promise.all(
     keys.map((key) =>

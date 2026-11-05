@@ -1,11 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import { ArrowDownLeft, ArrowLeft, ArrowUpRight, CalendarDays, ReceiptText, Wallet } from "lucide-react";
+import { ArrowDownLeft, ArrowLeft, ArrowUpRight, CalendarDays, Pencil, ReceiptText, Wallet } from "lucide-react";
 
+import { DeleteProjectButton } from "@/components/proyek/delete-project-button";
 import { MakeActiveButton } from "@/components/proyek/make-active-button";
 import { ProjectStatusBadge, projectPeriod } from "@/components/proyek/project-card";
 import { TransactionList } from "@/components/transaksi/transaction-list";
+import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { listCategories } from "@/server/categories";
 import { getCurrentUserId } from "@/server/current-user";
@@ -60,12 +62,16 @@ export default async function DetailProyekPage({ params }: PageProps<"/proyek/[i
         >
           <ArrowLeft className="size-5" />
         </Link>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <h1 className="truncate text-lg font-semibold">{project.name}</h1>
           {project.client && (
             <p className="truncate text-sm text-muted-foreground">{project.client}</p>
           )}
         </div>
+        <Link href={`/proyek/${project.id}/ubah`} className={cn(buttonVariants({ variant: "outline" }), "h-10 px-3")}>
+          <Pencil aria-hidden />
+          Ubah
+        </Link>
       </header>
 
       <section
@@ -142,6 +148,13 @@ export default async function DetailProyekPage({ params }: PageProps<"/proyek/[i
           </p>
         )}
       </section>
+
+      <DeleteProjectButton
+        projectId={project.id}
+        name={project.name}
+        transactionCount={project.transactionCount}
+        active={active}
+      />
     </main>
   );
 }

@@ -1,4 +1,13 @@
+import type { ProjectStatus } from "@/lib/types";
+
 export type ProjectField = "name" | "client" | "budget" | "startDate" | "endDate";
+
+const STATUSES: readonly ProjectStatus[] = ["aktif", "selesai", "arsip"];
+
+/** Status proyek dari isian form; null bila bukan salah satu status yang dikenal. */
+export function parseProjectStatus(value: unknown): ProjectStatus | null {
+  return STATUSES.find((s) => s === value) ?? null;
+}
 export type ProjectFieldErrors = Partial<Record<ProjectField, string>>;
 
 export type ProjectInput = {

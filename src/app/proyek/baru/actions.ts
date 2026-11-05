@@ -7,7 +7,8 @@ import { getCurrentUserId } from "@/server/current-user";
 import { validateProjectInput, type ProjectFieldErrors } from "@/server/project-input";
 import { createProject as saveProject } from "@/server/projects";
 
-export type ProjectFormState = { errors?: ProjectFieldErrors };
+/** Juga dipakai form ubah proyek; `error` = pesan umum (mis. proyek sudah dihapus). */
+export type ProjectFormState = { errors?: ProjectFieldErrors; error?: string };
 
 export async function createProject(
   _prev: ProjectFormState,
