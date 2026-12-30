@@ -1,10 +1,11 @@
-import { and, count, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import { db } from "@/db";
 import { transactions, type TransactionRow } from "@/db/schema";
 import { todayISO } from "@/lib/format";
 import {
   checkTransactionFields,
+  isValidISODate,
   mergeTransactionChanges,
   TRANSACTION_MESSAGES as MESSAGES,
   type FieldErrors,
@@ -177,6 +178,65 @@ export async function deleteTransaction(userId: string, id: string): Promise<boo
   if (rows.length === 0) return false;
   await deleteStoredFiles(keys);
   return true;
+}
+
+/** Perubahan massal ditolak; pesannya untuk ditampilkan ke pengguna. */
+export class BatchRejectedError extends Error {}
+
+export type BatchChanges = { categoryId?: string; transactionDate?: string; projectId?: string };
+
+const ownedLive = (userId: string, ids: string[]) =>
+  and(inArray(transactions.id, ids), eq(transactions.userId, userId), isNull(transactions.deletedAt));
+
+/**
+ * Ubah kategori, tanggal, dan/atau proyek banyak catatan sekaligus (satu perintah database:
+ * berhasil semua atau tidak sama sekali). Mengembalikan jumlah catatan yang berubah.
+ */
+export async function updateTransactions(userId: string, ids: string[], changes: BatchChanges): Promise<number> {
+  const { categoryId, transactionDate, projectId } = changes;
+  if (ids.length === 0 || (!categoryId && !transactionDate && !projectId)) {
+    throw new BatchRejectedError("Belum ada yang diubah.");
+  }
+  if (transactionDate && (!isValidISODate(transactionDate) || transactionDate > todayISO())) {
+    throw new BatchRejectedError("Tanggal tidak valid atau melewati hari ini.");
+  }
+  if (projectId) {
+    const project = await getProject(userId, projectId);
+    if (!project || project.status === "arsip") {
+      throw new BatchRejectedError("Proyek tujuan sudah dihapus atau diarsipkan.");
+    }
+  }
+  if (categoryId) {
+    const category = await getCategory(userId, categoryId);
+    const selected = await db.select({ type: transactions.type }).from(transactions).where(ownedLive(userId, ids));
+    if (!category || selected.some((t) => t.type !== category.type)) {
+      throw new BatchRejectedError("Kategori tidak cocok dengan jenis catatan yang dipilih.");
+    }
+  }
+  try {
+    const rows = await db
+      .update(transactions)
+      .set({ categoryId, transactionDate, projectId })
+      .where(ownedLive(userId, ids))
+      .returning({ id: transactions.id });
+    return rows.length;
+  } catch (error) {
+    if (isConstraintError(error)) throw new BatchRejectedError("Perubahan ditolak. Muat ulang lalu coba lagi.");
+    throw error;
+  }
+}
+
+/** Seperti deleteTransaction, untuk banyak catatan sekaligus. Mengembalikan jumlah yang terhapus. */
+export async function deleteTransactions(userId: string, ids: string[]): Promise<number> {
+  if (ids.length === 0) return 0;
+  const keys = (await Promise.all(ids.map((id) => storedReceiptKeys(userId, id)))).flat();
+  const rows = await db
+    .update(transactions)
+    .set({ deletedAt: new Date().toISOString() })
+    .where(ownedLive(userId, ids))
+    .returning({ id: transactions.id });
+  await deleteStoredFiles(keys);
+  return rows.length;
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;

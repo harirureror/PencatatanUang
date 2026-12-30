@@ -22,6 +22,8 @@ type TransactionListProps = {
   interactive?: boolean;
   /** Id transaksi yang perubahannya belum terkirim ke server (dicatat saat offline). */
   pendingIds?: Set<string>;
+  /** Mode pilih: baris menjadi kotak centang (tautan & lampiran disembunyikan). */
+  selection?: { ids: Set<string>; toggle: (id: string) => void };
 };
 
 /** Daftar transaksi, dikelompokkan per tanggal (urutan input dipertahankan). */
@@ -33,6 +35,7 @@ export function TransactionList({
   receiptsByTransaction = {},
   interactive = true,
   pendingIds = new Set(),
+  selection,
 }: TransactionListProps) {
   const categoryName = new Map(categories.map((c) => [c.id, c.name]));
   const groups = new Map<string, Transaction[]>();
@@ -71,6 +74,8 @@ export function TransactionList({
                   pending={pendingIds.has(t.id)}
                   receipts={receiptsByTransaction[t.id] ?? []}
                   noReceipt={t.noReceipt === true}
+                  selected={selection?.ids.has(t.id)}
+                  onToggle={selection && (() => selection.toggle(t.id))}
                 />
               ))}
             </ul>
@@ -88,6 +93,8 @@ function TransactionRow({
   receipts,
   noReceipt,
   pending = false,
+  selected = false,
+  onToggle,
 }: {
   transaction: Transaction;
   categoryName: string;
@@ -95,6 +102,8 @@ function TransactionRow({
   receipts: Receipt[];
   noReceipt: boolean;
   pending?: boolean;
+  selected?: boolean;
+  onToggle?: () => void;
 }) {
   const income = t.type === "income";
   const title = t.description || categoryName;
@@ -151,6 +160,22 @@ function TransactionRow({
       </p>
     </>
   );
+
+  if (onToggle) {
+    return (
+      <li>
+        <label className={cn("flex cursor-pointer items-center pl-4 hover:bg-muted/60", selected && "bg-primary/10")}>
+          <input
+            type="checkbox"
+            checked={selected}
+            onChange={onToggle}
+            className="size-5 shrink-0 accent-[var(--primary)]"
+          />
+          <div className="flex min-w-0 flex-1 items-center gap-3 py-3 pr-4 pl-3">{content}</div>
+        </label>
+      </li>
+    );
+  }
 
   return (
     <li className="flex items-stretch">

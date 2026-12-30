@@ -14,6 +14,7 @@ import {
   setActiveProject,
   updateProject as saveProject,
 } from "@/server/projects";
+import { BatchRejectedError, deleteTransactions, updateTransactions, type BatchChanges } from "@/server/transactions";
 
 export type SetActiveState = { error?: string };
 
@@ -72,4 +73,31 @@ export async function deleteProject(
   if (!deleted) return { error: new ProjectNotFoundError().message };
   revalidatePath("/", "layout");
   redirect("/proyek");
+}
+
+export type BatchResult = { error?: string };
+
+/** Argumen server action datang dari klien — hanya teks yang diteruskan. */
+const textList = (ids: unknown) => (Array.isArray(ids) ? ids.filter((id) => typeof id === "string") : []);
+const optionalText = (v: unknown) => (typeof v === "string" && v ? v : undefined);
+
+export async function batchUpdateTransactions(ids: string[], changes: BatchChanges): Promise<BatchResult> {
+  try {
+    await updateTransactions(await getCurrentUserId(), textList(ids), {
+      categoryId: optionalText(changes?.categoryId),
+      transactionDate: optionalText(changes?.transactionDate),
+      projectId: optionalText(changes?.projectId),
+    });
+  } catch (error) {
+    if (error instanceof BatchRejectedError) return { error: error.message };
+    throw error;
+  }
+  revalidatePath("/", "layout");
+  return {};
+}
+
+export async function batchDeleteTransactions(ids: string[]): Promise<BatchResult> {
+  await deleteTransactions(await getCurrentUserId(), textList(ids));
+  revalidatePath("/", "layout");
+  return {};
 }

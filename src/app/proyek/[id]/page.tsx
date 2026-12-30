@@ -6,14 +6,15 @@ import { ArrowDownLeft, ArrowLeft, ArrowUpRight, CalendarDays, Pencil, ReceiptTe
 import { DeleteProjectButton } from "@/components/proyek/delete-project-button";
 import { DuplicateProjectButton } from "@/components/proyek/duplicate-project-button";
 import { MakeActiveButton } from "@/components/proyek/make-active-button";
+import { ProjectTransactions } from "@/components/proyek/project-transactions";
 import { ProjectStatusBadge, projectPeriod } from "@/components/proyek/project-card";
-import { TransactionList } from "@/components/transaksi/transaction-list";
 import { buttonVariants } from "@/components/ui/button";
+import { todayISO } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { listCategories } from "@/server/categories";
 import { getCurrentUserId } from "@/server/current-user";
 import { getReceiptsByTransaction } from "@/server/receipts";
-import { getActiveProject, getProjectSummary } from "@/server/projects";
+import { getActiveProject, getProjectSummary, listProjectSummaries } from "@/server/projects";
 import { listTransactions } from "@/server/transactions";
 import { Money } from "@/components/money/money-provider";
 
@@ -23,11 +24,12 @@ export default async function DetailProyekPage({ params }: PageProps<"/proyek/[i
   await connection();
   const { id } = await params;
   const userId = await getCurrentUserId();
-  const [project, { items: transactions }, activeProject, categories] = await Promise.all([
+  const [project, { items: transactions }, activeProject, categories, { projects }] = await Promise.all([
     getProjectSummary(userId, id),
     listTransactions(userId, id),
     getActiveProject(userId),
     listCategories(userId),
+    listProjectSummaries(userId),
   ]);
   if (!project) notFound();
   const active = project.id === activeProject?.id;
@@ -128,25 +130,29 @@ export default async function DetailProyekPage({ params }: PageProps<"/proyek/[i
         ))}
 
       <section aria-labelledby="transaksi-proyek" className="flex flex-col gap-3">
-        <div className="flex items-baseline justify-between px-1">
-          <h2 id="transaksi-proyek" className="text-base font-semibold">
-            Transaksi
-          </h2>
-          <p className="text-xs text-muted-foreground">{project.transactionCount} catatan</p>
-        </div>
         {transactions.length > 0 ? (
-          <TransactionList
+          <ProjectTransactions
             transactions={transactions}
             categories={categories}
             receiptsByTransaction={receiptsByTransaction}
             // Form ubah kembali ke daftar proyek aktif, jadi hanya catatan proyek aktif yang dibuka.
             interactive={active}
+            total={project.transactionCount}
+            otherProjects={projects
+              .filter((p) => p.id !== project.id && p.status !== "arsip")
+              .map(({ id, name }) => ({ id, name }))}
+            today={todayISO()}
           />
         ) : (
-          <p className="flex items-center gap-2 rounded-xl border border-dashed bg-background px-4 py-6 text-sm text-muted-foreground">
-            <ReceiptText className="size-4" aria-hidden />
-            Belum ada transaksi di proyek ini.
-          </p>
+          <>
+            <h2 id="transaksi-proyek" className="px-1 text-base font-semibold">
+              Transaksi
+            </h2>
+            <p className="flex items-center gap-2 rounded-xl border border-dashed bg-background px-4 py-6 text-sm text-muted-foreground">
+              <ReceiptText className="size-4" aria-hidden />
+              Belum ada transaksi di proyek ini.
+            </p>
+          </>
         )}
       </section>
 
