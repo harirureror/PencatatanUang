@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { ArrowDownLeft, ArrowLeft, ArrowUpRight, CalendarDays, Pencil, ReceiptText, Wallet } from "lucide-react";
 
 import { DeleteProjectButton } from "@/components/proyek/delete-project-button";
+import { DuplicateProjectButton } from "@/components/proyek/duplicate-project-button";
 import { MakeActiveButton } from "@/components/proyek/make-active-button";
 import { ProjectStatusBadge, projectPeriod } from "@/components/proyek/project-card";
 import { TransactionList } from "@/components/transaksi/transaction-list";
@@ -148,6 +149,8 @@ export default async function DetailProyekPage({ params }: PageProps<"/proyek/[i
           </p>
         )}
       </section>
+
+      <DuplicateProjectButton projectId={project.id} />
 
       <DeleteProjectButton
         projectId={project.id}

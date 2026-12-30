@@ -8,6 +8,7 @@ import { sniffImageType } from "@/server/receipt-files";
 import {
   deleteReceiptFile,
   isStoredKey,
+  readReceiptFile,
   receiptKey,
   saveReceiptFile,
 } from "@/server/receipt-storage";
@@ -289,6 +290,52 @@ export async function storedProjectReceiptKeys(userId: string, projectId: string
       ),
     );
   return rows.map((r) => r.fileUrl).filter(isStoredKey);
+}
+
+/**
+ * Salin foto semua lampiran di satu proyek untuk catatan hasil duplikasi (`newIds`: id catatan
+ * lama → baru). Mengembalikan baris lampiran yang siap disisipkan dan kunci file yang baru
+ * ditulis. Lampiran yang file-nya sudah hilang dari penyimpanan tidak ikut disalin.
+ */
+export async function copyProjectReceipts(userId: string, projectId: string, newIds: Map<string, string>) {
+  const source = await db
+    .select({ receipt: receipts })
+    .from(receipts)
+    .innerJoin(transactions, eq(transactions.id, receipts.transactionId))
+    .where(
+      and(
+        eq(transactions.projectId, projectId),
+        eq(transactions.userId, userId),
+        isNull(transactions.deletedAt),
+        isNull(receipts.deletedAt),
+      ),
+    );
+
+  const rows: (typeof receipts.$inferInsert)[] = [];
+  const keys: string[] = [];
+  try {
+    for (const { receipt } of source) {
+      const transactionId = newIds.get(receipt.transactionId);
+      if (!transactionId) continue;
+      const id = crypto.randomUUID();
+      let fileUrl = receipt.fileUrl; // data contoh (URL publik) dipakai apa adanya
+      if (isStoredKey(fileUrl)) {
+        const bytes = await readReceiptFile(fileUrl);
+        if (!bytes) {
+          console.error("Duplikasi proyek: file struk tidak ditemukan:", fileUrl);
+          continue;
+        }
+        fileUrl = receiptKey(transactionId, id, receipt.mimeType);
+        await saveReceiptFile(fileUrl, bytes);
+        keys.push(fileUrl);
+      }
+      rows.push({ ...receipt, id, transactionId, fileUrl, updatedAt: new Date().toISOString() });
+    }
+  } catch (error) {
+    await deleteStoredFiles(keys);
+    throw error;
+  }
+  return { rows, keys };
 }
 
 export async function deleteStoredFiles(keys: string[]): Promise<void> {

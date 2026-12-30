@@ -8,6 +8,7 @@ import { getCurrentUserId } from "@/server/current-user";
 import { parseProjectStatus, validateProjectInput } from "@/server/project-input";
 import {
   deleteProject as removeProject,
+  duplicateProject as copyProject,
   ProjectArchivedError,
   ProjectNotFoundError,
   setActiveProject,
@@ -46,6 +47,19 @@ export async function updateProject(
   if (!saved) return { error: new ProjectNotFoundError().message };
   revalidatePath("/", "layout");
   redirect(`/proyek/${id}`);
+}
+
+export type DuplicateProjectState = { error?: string };
+
+export async function duplicateProject(
+  _prev: DuplicateProjectState,
+  formData: FormData,
+): Promise<DuplicateProjectState> {
+  const copy = await copyProject(await getCurrentUserId(), String(formData.get("projectId") ?? ""));
+  if (!copy) return { error: new ProjectNotFoundError().message };
+  revalidatePath("/", "layout");
+  // Langsung ke form ubah salinannya, supaya nama & tanggal bisa disesuaikan.
+  redirect(`/proyek/${copy.id}/ubah`);
 }
 
 export type DeleteProjectState = { error?: string };

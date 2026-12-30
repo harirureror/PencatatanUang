@@ -20,6 +20,12 @@ export type ProjectInput = {
 
 const MAX_NAME = 80;
 const MAX_BUDGET = 999_999_999_999;
+const COPY_SUFFIX = " (salinan)";
+
+/** Nama untuk proyek hasil duplikasi; nama asli dipotong bila melebihi batas panjang. */
+export function copyName(name: string): string {
+  return name.slice(0, MAX_NAME - COPY_SUFFIX.length).trimEnd() + COPY_SUFFIX;
+}
 
 function isValidISODate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;

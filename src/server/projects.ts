@@ -1,10 +1,10 @@
 import { and, count, desc, eq, isNull, max, min, sql, sum } from "drizzle-orm";
 
 import { db } from "@/db";
-import { categories, projects, settings, transactions, type ProjectRow } from "@/db/schema";
+import { categories, projects, receipts, settings, transactions, type ProjectRow } from "@/db/schema";
 import type { Project, ProjectStatus, ProjectSummary, TransactionType } from "@/lib/types";
-import type { ProjectInput } from "@/server/project-input";
-import { deleteStoredFiles, storedProjectReceiptKeys } from "@/server/receipts";
+import { copyName, type ProjectInput } from "@/server/project-input";
+import { copyProjectReceipts, deleteStoredFiles, storedProjectReceiptKeys } from "@/server/receipts";
 
 /** Ambang bawaan bila pengguna belum punya baris settings. */
 export const DEFAULT_LOW_BALANCE_THRESHOLD = 1_000_000;
@@ -103,6 +103,9 @@ export async function setActiveProject(userId: string, projectId: string | null)
 }
 
 export const MAX_LOW_BALANCE_THRESHOLD = 999_999_999_999;
+
+/** Jumlah baris per INSERT saat menyalin proyek (batas parameter SQLite). */
+const INSERT_CHUNK = 100;
 
 const STATUS_ORDER = { aktif: 0, selesai: 1, arsip: 2 } as const;
 
@@ -236,6 +239,57 @@ export async function deleteProject(userId: string, projectId: string): Promise<
   });
   if (deleted) await deleteStoredFiles(keys);
   return deleted;
+}
+
+/**
+ * Salin proyek beserta semua catatan & foto notanya ke proyek baru (nama + "(salinan)", status
+ * "aktif"). Foto disalin jadi file sendiri, sehingga menghapus salah satu proyek tidak
+ * menghilangkan nota di proyek lainnya. Baris database ditulis dalam satu transaksi; bila gagal,
+ * file yang sudah disalin dihapus lagi. Proyek aktif tidak berubah.
+ * null bila tidak ada / milik orang lain.
+ */
+export async function duplicateProject(userId: string, projectId: string): Promise<Project | null> {
+  const source = await getProject(userId, projectId);
+  if (!source) return null;
+
+  const sourceTransactions = await db
+    .select()
+    .from(transactions)
+    .where(
+      and(eq(transactions.projectId, projectId), eq(transactions.userId, userId), isNull(transactions.deletedAt)),
+    );
+  const newProjectId = crypto.randomUUID();
+  const newIds = new Map(sourceTransactions.map((t) => [t.id, crypto.randomUUID()]));
+  const { rows: receiptRows, keys } = await copyProjectReceipts(userId, projectId, newIds);
+
+  const { name, client, budget, startDate, endDate } = source;
+  const now = new Date().toISOString();
+  try {
+    return await db.transaction(async (tx) => {
+      const [project] = await tx
+        .insert(projects)
+        .values({ id: newProjectId, userId, name: copyName(name), client, budget, startDate, endDate, status: "aktif" })
+        .returning();
+      // createdAt dipertahankan agar urutan catatan di hari yang sama tidak berubah.
+      const copies = sourceTransactions.map((t) => ({
+        ...t,
+        id: newIds.get(t.id)!,
+        projectId: newProjectId,
+        hasReceipt: false, // diisi trigger saat lampirannya disisipkan
+        updatedAt: now,
+      }));
+      for (let i = 0; i < copies.length; i += INSERT_CHUNK) {
+        await tx.insert(transactions).values(copies.slice(i, i + INSERT_CHUNK));
+      }
+      for (let i = 0; i < receiptRows.length; i += INSERT_CHUNK) {
+        await tx.insert(receipts).values(receiptRows.slice(i, i + INSERT_CHUNK));
+      }
+      return toProject(project);
+    });
+  } catch (error) {
+    await deleteStoredFiles(keys);
+    throw error;
+  }
 }
 
 export async function setLowBalanceThreshold(userId: string, value: number): Promise<void> {
